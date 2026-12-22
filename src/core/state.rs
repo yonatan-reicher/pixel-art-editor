@@ -1,9 +1,9 @@
 use crate::core::sprite::Sprite;
+use crate::utils::vector::Vector;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CursorState {
-    pub x: u16,
-    pub y: u16,
+    pub pos: Vector,
 }
 
 #[derive(Clone, Default)]

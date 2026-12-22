@@ -12,63 +12,9 @@ use std::io::{self, stdout};
 // dependencies
 use crossterm::{cursor, execute, queue, terminal::Clear};
 // our
-use core::{
-    event::{Event, KeyEvent},
-    sprite::{Color, Rgb, Tixel},
-    state::EditorState,
-};
-use front::{event_stream::EventStream, render::draw_sprite};
+use core::{event::Event, execute_command::ExecuteResult, input::parse_input, state::EditorState};
+use front::{event_stream::EventStream, logger, render::draw_sprite};
 use utils::drop_guard::DropGuard;
-
-pub enum HandleKeyResult {
-    Continue,
-    Quit,
-}
-
-fn handle_key_event(e: &KeyEvent, s: &mut EditorState) -> io::Result<HandleKeyResult> {
-    use HandleKeyResult::{Continue, Quit};
-    use crossterm::event::KeyCode;
-
-    if should_quit(e) {
-        return Ok(Quit);
-    }
-
-    if let Some(m) = get_movement(e) {
-        s.cursor.x = s.cursor.x.saturating_add_signed(m.0);
-        s.cursor.y = s.cursor.y.saturating_add_signed(m.1);
-    }
-
-    if should_place_tixel(e) {
-        s.sprite.set_tixel(
-            s.cursor.x,
-            s.cursor.y,
-            Tixel {
-                char: '█',
-                color: Color::Rgb(Rgb::new(240, 30, 20)),
-            },
-        );
-    }
-
-    fn should_quit(e: &KeyEvent) -> bool {
-        e.code == KeyCode::Esc || (e.code == KeyCode::Char('c') && e.ctrl)
-    }
-
-    fn get_movement(e: &KeyEvent) -> Option<(i16, i16)> {
-        match e.code {
-            KeyCode::Char('h') => Some((-1, 0)),
-            KeyCode::Char('l') => Some((1, 0)),
-            KeyCode::Char('k') => Some((0, -1)),
-            KeyCode::Char('j') => Some((0, 1)),
-            _ => None,
-        }
-    }
-
-    fn should_place_tixel(e: &KeyEvent) -> bool {
-        e.code == KeyCode::Char('p')
-    }
-
-    Ok(Continue)
-}
 
 fn with_configured_terminal<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // raw mode
@@ -99,21 +45,54 @@ fn unwrap_or_log_io_result(r: io::Result<()>) {
     }
 }
 
+fn update_panic_hook(new_hook: impl Fn(&std::panic::PanicHookInfo) + 'static + Sync + Send) {
+    use std::panic;
+    let old_hook = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        new_hook(info);
+        old_hook(info);
+    }));
+}
+
+fn set_log_on_panic() {
+    update_panic_hook(|info| {
+        let payload = info.payload_as_str();
+        let file = info.location().map(|l| l.file());
+        let line = info.location().map(|l| l.line());
+        let column = info.location().map(|l| l.column());
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        log::error!(file, line, column, payload; "panic in {file:?}:\n{backtrace}");
+    })
+}
+
+fn configure_logging() -> io::Result<()> {
+    logger::init();
+    set_log_on_panic();
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
+    configure_logging()?;
     with_configured_terminal(|| {
         let mut event_stream = EventStream::new();
         let mut state = EditorState::default();
         loop {
             queue!(stdout(), Clear(crossterm::terminal::ClearType::All))?;
             draw_sprite(&state.sprite, (0, 0))?;
-            queue!(stdout(), cursor::MoveTo(state.cursor.x, state.cursor.y))?;
+            queue!(
+                stdout(),
+                cursor::MoveTo(state.cursor.pos.0 as u16, state.cursor.pos.1 as u16)
+            )?;
             queue!(stdout(), cursor::EnableBlinking)?;
             execute!(stdout())?;
             match event_stream.next() {
-                Event::KeyPress(key_event) => match handle_key_event(&key_event, &mut state)? {
-                    HandleKeyResult::Continue => (),
-                    HandleKeyResult::Quit => break,
-                },
+                Event::KeyPress(key_event) => {
+                    let command = parse_input(&key_event);
+                    match state.execute(&command) {
+                        ExecuteResult::Nothing => (),
+                        ExecuteResult::Quit => break,
+                    }
+                }
                 Event::Err(err) => Err(err)?,
             }
         }
