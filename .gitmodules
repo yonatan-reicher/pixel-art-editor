@@ -1,0 +1,3 @@
+[submodule "jrrs"]
+	path = jrrs
+	url = https://github.com/yonatan-reicher/jrrs
