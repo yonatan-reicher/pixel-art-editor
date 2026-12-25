@@ -76,7 +76,7 @@ fn main() -> io::Result<()> {
         let mut state = EditorState::default();
         loop {
             queue!(stdout(), Clear(crossterm::terminal::ClearType::All))?;
-            draw_sprite(&state.sprite, (0, 0))?;
+            draw_sprite(&state.sprite, (0, 0), (0, 0), [2, 2].into())?;
             queue!(
                 stdout(),
                 cursor::MoveTo(*state.cursor.pos.x(), *state.cursor.pos.y())
