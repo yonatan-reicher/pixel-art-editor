@@ -9,9 +9,13 @@ mod front;
 use std::io::{self, stdout};
 // dependencies
 use crossterm::{cursor, execute, queue, terminal::Clear};
+use jrrs::vector::U16Vec2;
 // our
-use core::{event::Event, execute_command::ExecuteResult, input::parse_input, state::EditorState};
-use front::{event_stream::EventStream, logger, render::draw_sprite};
+use core::{
+    event::Event, execute_command::ExecuteResult, input::parse_input, render::Renderer,
+    state::EditorState,
+};
+use front::{draw::draw, event_stream::EventStream, logger};
 
 fn with_configured_terminal<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // raw mode
@@ -74,14 +78,27 @@ fn main() -> io::Result<()> {
     with_configured_terminal(|| {
         let mut event_stream = EventStream::new();
         let mut state = EditorState::default();
+        let mut renderer = Renderer::default();
         loop {
             queue!(stdout(), Clear(crossterm::terminal::ClearType::All))?;
-            draw_sprite(&state.sprite, (0, 0), (0, 0), [2, 2].into())?;
+            let size = crossterm::terminal::size()?;
+            let size = U16Vec2::from([size.0, size.1]);
+            renderer.resize(size);
+            renderer.clear();
+            let offset = U16Vec2::from([2, 2]);
+            renderer.render_sprite(&state.sprite, offset, size - offset, [0, 0].into());
+            *renderer.tixel_mut(state.cursor.pos + offset) = crate::core::sprite::Tixel {
+                char: '■',
+                color: crate::core::sprite::Color::Rgb(crate::core::sprite::Rgb::new(
+                    255, 255, 255,
+                )),
+            };
             queue!(
                 stdout(),
                 cursor::MoveTo(*state.cursor.pos.x(), *state.cursor.pos.y())
             )?;
-            queue!(stdout(), cursor::EnableBlinking)?;
+            draw(renderer.tixels())?;
+            queue!(stdout(), cursor::Hide)?;
             execute!(stdout())?;
             match event_stream.next() {
                 Event::KeyPress(key_event) => {
