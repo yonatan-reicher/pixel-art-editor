@@ -93,10 +93,6 @@ fn main() -> io::Result<()> {
                     255, 255, 255,
                 )),
             };
-            queue!(
-                stdout(),
-                cursor::MoveTo(*state.cursor.pos.x(), *state.cursor.pos.y())
-            )?;
             draw(renderer.tixels())?;
             queue!(stdout(), cursor::Hide)?;
             execute!(stdout())?;
