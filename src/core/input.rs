@@ -4,7 +4,7 @@ use crate::core::{
     command::Command,
     event::{KeyCode, KeyEvent},
 };
-use crate::utils::direction::Direction;
+use jrrs::direction::Direction;
 
 const MAPPING: &[(KeyEvent, Command)] = &[
     // quit

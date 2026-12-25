@@ -1,9 +1,9 @@
 use crate::core::sprite::Sprite;
-use crate::utils::vector::Vector;
+use jrrs::vector::U16Vec2;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CursorState {
-    pub pos: Vector,
+    pub pos: U16Vec2,
 }
 
 #[derive(Clone, Default)]

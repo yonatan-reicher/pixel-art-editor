@@ -3,7 +3,7 @@ use crate::core::{
     sprite::{Color, Rgb, Tixel},
     state::EditorState,
 };
-use crate::utils::vector::{self, Vector};
+use jrrs::vector::I16Vec2;
 
 #[derive(Clone, Debug)]
 pub enum ExecuteResult {
@@ -17,30 +17,23 @@ impl EditorState {
         match command {
             Command::Nop => (),
             Command::Place => self.sprite.set_tixel(
-                clamp_to_u16(self.cursor.pos.0),
-                clamp_to_u16(self.cursor.pos.1),
+                *self.cursor.pos.x(),
+                *self.cursor.pos.y(),
                 Tixel {
                     char: '█',
                     color: Color::Rgb(Rgb::new(240, 30, 20)),
                 },
             ),
             Command::Move(direction) => {
-                self.cursor.pos += Vector::from_direction(*direction);
+                self.cursor
+                    .pos
+                    .as_mut()
+                    .map2(I16Vec2::from_direction(*direction), |a, b| {
+                        *a = a.saturating_add_signed(b)
+                    });
             }
             Command::Quit => return Quit,
         }
         Nothing
-    }
-}
-
-// ------ Helpers ----------------------------------------------------------------------------------
-
-fn clamp_to_u16(i: vector::I) -> u16 {
-    if i < 0 {
-        0
-    } else if i > u16::MAX as vector::I {
-        u16::MAX
-    } else {
-        i as u16
     }
 }

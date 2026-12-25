@@ -1,9 +1,7 @@
 // 1.
-mod utils;
-// 2.
 /// Concepts related specifically to this application.
 mod core;
-// 3.
+// 2.
 /// Hooking everything together
 mod front;
 
@@ -14,14 +12,13 @@ use crossterm::{cursor, execute, queue, terminal::Clear};
 // our
 use core::{event::Event, execute_command::ExecuteResult, input::parse_input, state::EditorState};
 use front::{event_stream::EventStream, logger, render::draw_sprite};
-use utils::drop_guard::DropGuard;
 
 fn with_configured_terminal<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // raw mode
     use crossterm::terminal::{disable_raw_mode, enable_raw_mode, is_raw_mode_enabled};
     let was_in_raw_mode = is_raw_mode_enabled()?;
     enable_raw_mode()?;
-    let _raw_mode_guard = DropGuard::new(|| {
+    let _raw_mode_guard = std::mem::DropGuard::new((), |()| {
         // if we really want to ensure this is ran when this program is killed, we should just run
         // it from a different process. That's the only real way.
         if !was_in_raw_mode {
@@ -32,8 +29,9 @@ fn with_configured_terminal<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<
     // mouse capture
     use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
     execute!(stdout(), EnableMouseCapture)?;
-    let _mouse_capture_guard =
-        DropGuard::new(|| unwrap_or_log_io_result(execute!(stdout(), DisableMouseCapture)));
+    let _mouse_capture_guard = std::mem::DropGuard::new((), |()| {
+        unwrap_or_log_io_result(execute!(stdout(), DisableMouseCapture))
+    });
     // finally, execute
     f()
 }
@@ -81,7 +79,7 @@ fn main() -> io::Result<()> {
             draw_sprite(&state.sprite, (0, 0))?;
             queue!(
                 stdout(),
-                cursor::MoveTo(state.cursor.pos.0 as u16, state.cursor.pos.1 as u16)
+                cursor::MoveTo(*state.cursor.pos.x(), *state.cursor.pos.y())
             )?;
             queue!(stdout(), cursor::EnableBlinking)?;
             execute!(stdout())?;

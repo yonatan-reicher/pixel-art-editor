@@ -1,4 +1,4 @@
-use crate::utils::direction::Direction;
+use jrrs::direction::Direction;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
