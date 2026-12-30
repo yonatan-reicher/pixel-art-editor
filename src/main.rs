@@ -11,11 +11,11 @@ use std::io::{self, stdout};
 use crossterm::{cursor, execute, queue, terminal::Clear};
 use jrrs::vector::U16Vec2;
 // our
-use core::{
-    event::Event, execute_command::ExecuteResult, input::parse_input, render::Renderer,
-    state::EditorState,
+use crate::core::{
+    event::Event, execute_command::RunCommandResult, input::parse_input, render::Renderer,
+    state::EditorState, value::Value,
 };
-use front::{draw::draw, event_stream::EventStream, logger};
+use crate::front::{draw::draw, event_stream::EventStream, logger};
 
 fn with_configured_terminal<T>(f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // raw mode
@@ -79,7 +79,7 @@ fn main() -> io::Result<()> {
         let mut event_stream = EventStream::new();
         let mut state = EditorState::default();
         let mut renderer = Renderer::default();
-        loop {
+        'main_loop: loop {
             queue!(stdout(), Clear(crossterm::terminal::ClearType::All))?;
             let size = crossterm::terminal::size()?;
             let size = U16Vec2::from([size.0, size.1]);
@@ -98,10 +98,14 @@ fn main() -> io::Result<()> {
             execute!(stdout())?;
             match event_stream.next() {
                 Event::KeyPress(key_event) => {
-                    let command = parse_input(&key_event);
-                    match state.execute(&command) {
-                        ExecuteResult::Nothing => (),
-                        ExecuteResult::Quit => break,
+                    let command = parse_input(&state, &key_event);
+                    log::info!(command:serde; "Executing command");
+                    match command.run(&mut state, Value::Null) {
+                        RunCommandResult::Ok(Value::Null) => (),
+                        RunCommandResult::Ok(v) => println!("{v}"),
+                        RunCommandResult::Quit => break 'main_loop,
+                        RunCommandResult::Err => println!("err"),
+                        RunCommandResult::WaitForInput => (),
                     }
                 }
                 Event::Err(err) => Err(err)?,

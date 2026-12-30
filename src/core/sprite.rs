@@ -1,6 +1,6 @@
 // ------ Rgb --------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, derive_more::Into)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Rgb {
     pub r: u8,
     pub g: u8,
@@ -21,6 +21,15 @@ impl Rgb {
     }
 }
 
+#[rustfmt::skip]
+impl Rgb {
+    pub const BLACK: Self   = Self::new(   0,   0,   0 );
+    pub const WHITE: Self   = Self::new( 255, 255, 255 );
+    pub const RED: Self     = Self::new( 255,   0,   0 );
+    pub const GREEN: Self   = Self::new(   0, 255,   0 );
+    pub const BLUE: Self    = Self::new(   0,   0, 255 );
+}
+
 impl From<Rgb> for crossterm::style::Color {
     fn from(rgb: Rgb) -> Self {
         Rgb::to_crossterm_color(rgb)
@@ -29,13 +38,16 @@ impl From<Rgb> for crossterm::style::Color {
 
 // ------ Color ------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, derive_more::From)]
 pub enum Color {
+    #[from]
     Rgb(Rgb),
 }
 
-impl Color {
-    pub const BLACK: Self = Color::Rgb(Rgb::new(0, 0, 0));
+impl Default for Color {
+    fn default() -> Self {
+        Rgb::BLACK.into()
+    }
 }
 
 // ------ Tixel ------------------------------------------------------------------------------------
@@ -50,7 +62,7 @@ pub struct Tixel {
 impl Tixel {
     pub const EMPTY: Self = Self {
         char: ' ',
-        color: Color::BLACK,
+        color: Color::Rgb(Rgb::BLACK),
     };
 }
 
@@ -65,7 +77,10 @@ pub struct Sprite {
 
 impl Sprite {
     pub fn get_tixel(&self, x: u16, y: u16) -> Tixel {
-        self.tixels .get(self.get_index(x, y)) .cloned() .unwrap_or(Tixel::EMPTY)
+        self.tixels
+            .get(self.get_index(x, y))
+            .cloned()
+            .unwrap_or(Tixel::EMPTY)
     }
 
     fn get_index(&self, x: u16, y: u16) -> usize {

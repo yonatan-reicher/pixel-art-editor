@@ -1,7 +1,7 @@
 pub use crossterm::event::KeyCode;
 use std::io;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct KeyEvent {
     pub code: KeyCode,
     pub ctrl: bool,

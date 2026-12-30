@@ -222,6 +222,7 @@ name = "jrrs"
 version = "0.1.0"
 dependencies = [
  "functionality",
+ "serde",
 ]
 
 [[package]]

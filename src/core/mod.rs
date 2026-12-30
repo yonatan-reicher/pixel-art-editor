@@ -1,3 +1,4 @@
+pub mod value;
 pub mod sprite;
 pub mod event;
 pub mod input;
