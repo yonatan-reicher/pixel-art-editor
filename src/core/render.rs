@@ -67,8 +67,7 @@ impl Renderer {
                 if !(sprite_x < s.width && sprite_y < s.height) {
                     continue;
                 }
-                let t = &s.tixels[sprite_y as usize * s.width as usize + sprite_x as usize];
-                *self.tixel_mut([x, y].into()) = *t;
+                *self.tixel_mut([x, y].into()) = s.get_tixel(sprite_x, sprite_y);
             }
         }
     }

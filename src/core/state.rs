@@ -1,9 +1,10 @@
 use crate::core::{
-    command::Command,
-    sprite::{Color, Rgb, Sprite},
+    command::{self, Command, Reschedule},
+    sprite::{Color, Rgb, Sprite, Tixel},
+    task::{self, Task},
     value::{Value, ValueType},
 };
-use jrrs::vector::U16Vec2;
+use jrrs::vector::{I16Vec2, U16Vec2};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CursorState {
@@ -20,7 +21,7 @@ pub enum Mode {
     /// A sub-mode for when waiting for input.
     Input {
         input_type: ValueType,
-        on_input: Command,
+        on_input: Task,
         previous_mode: Box<Mode>,
     },
 }
@@ -32,6 +33,8 @@ pub struct EditorState {
     pub char: char,
     mode: Mode,
     user_input_stack: Vec<Value>,
+    should_quit: bool,
+    had_error: bool,
 }
 
 impl Default for EditorState {
@@ -43,19 +46,14 @@ impl Default for EditorState {
             char: '█',
             mode: Mode::Normal,
             user_input_stack: vec![],
+            should_quit: false,
+            had_error: false,
         }
     }
 }
 
 impl EditorState {
-    #[allow(dead_code)]
-    #[rustfmt::skip]    pub const fn is_in_normal_mode(&self) -> bool { matches!(self.mode, Mode::Normal) }
-    #[allow(dead_code)]
-    #[rustfmt::skip]    pub const fn is_in_insert_mode(&self) -> bool { matches!(self.mode, Mode::Insert) }
-
-    pub fn is_in_input_mode(&self) -> bool {
-        matches!(&self.mode, Mode::Input { .. })
-    }
+    // --- mode ---
 
     pub fn mode(&self) -> &Mode {
         &self.mode
@@ -64,7 +62,7 @@ impl EditorState {
     #[rustfmt::skip]    pub fn enter_normal_mode(&mut self) { self.mode = Mode::Normal; self.on_set_mode(); }
     #[rustfmt::skip]    pub fn enter_insert_mode(&mut self) { self.mode = Mode::Insert; self.on_set_mode(); }
 
-    pub fn enter_input_mode(&mut self, input_type: ValueType, on_input: Command) {
+    pub fn enter_input_mode(&mut self, input_type: ValueType, on_input: Task) {
         let previous_mode = Box::new(std::mem::take(&mut self.mode));
         self.mode = Mode::Input {
             input_type,
@@ -74,6 +72,24 @@ impl EditorState {
         self.on_set_mode();
     }
 
+    fn pop_input_mode(&mut self) -> Option<(ValueType, Task)> {
+        match self.mode {
+            Mode::Input { .. } => match std::mem::take(&mut self.mode) {
+                Mode::Input {
+                    input_type,
+                    on_input,
+                    previous_mode,
+                } => {
+                    self.mode = *previous_mode;
+                    self.on_set_mode();
+                    Some((input_type, on_input))
+                }
+                _ => unreachable!(),
+            },
+            _ => None,
+        }
+    }
+
     fn on_set_mode(&self) {
         let mode = &self.mode;
         log::info!(mode:debug; "set mode");
@@ -81,28 +97,123 @@ impl EditorState {
 
     // --- user input ---
 
-    /// Returns a command that should run in response.
-    pub fn push_user_input(&mut self, input: Value) -> Command {
+    pub fn push_user_input(&mut self, input: Value) {
         log::trace!(input:serde; "push_user_input");
-        if self.is_in_input_mode() {
-            let Mode::Input {
-                input_type,
-                on_input,
-                previous_mode,
-            } = std::mem::take(&mut self.mode)
-            else {
-                unreachable!()
-            };
-            self.mode = *previous_mode;
-            self.on_set_mode();
-            if input.get_type() != input_type {
-                Command::Err
-            } else {
-                on_input
+        match self.pop_input_mode() {
+            Some((input_type, mut on_input)) if input.get_type() == input_type => {
+                on_input.set_value(input);
+                self.run_task(on_input)
             }
-        } else {
-            self.user_input_stack.push(input);
-            Command::Nop
+            Some(..) => {
+                self.run_command(Command::Err, Value::Null);
+            }
+            None => self.user_input_stack.push(input),
         }
+    }
+
+    // --- tasks ---
+
+    pub fn spawn_task(&mut self, input: Value, commands: Vec<Command>) {
+        let task = Task::new(input, commands);
+        log::trace!(task:serde; "spawn_task");
+        self.run_task(task);
+    }
+
+    fn run_task(&mut self, mut task: Task) {
+        log::trace!(task:serde; "run_task");
+        match task.run(self) {
+            task::Result::Done => (),
+            task::Result::Reschedule(reschedule) => self.schedule_task(reschedule, task),
+        }
+    }
+
+    fn schedule_task(&mut self, reschedule: Reschedule, task: Task) {
+        log::info!(task:serde; "schedule_task");
+        match reschedule {
+            Reschedule::OnInput(input_type) => {
+                self.enter_input_mode(input_type, task);
+            }
+        }
+    }
+
+    // --- run command ---
+
+    pub fn run_command(&mut self, command: Command, input: Value) -> command::Result {
+        log::trace!(command:serde, input:serde; "run_command");
+        use command::Reschedule::OnInput;
+        use command::Result::{Continue, Reschedule, Return};
+        if self.should_quit || self.had_error {
+            return Return(Value::Null);
+        }
+        match command {
+            Command::Nop => Continue(input),
+            Command::Value(value) => Continue(value),
+            Command::Return => Return(input),
+            Command::Err => {
+                self.had_error = true;
+                Return(Value::Null)
+            }
+            Command::PushUserInput => {
+                self.push_user_input(input.clone());
+                Continue(input)
+            }
+            Command::WaitForUserInput(value_type) => Reschedule(OnInput(value_type)),
+            Command::Place => {
+                self.sprite.set_tixel(
+                    *self.cursor.pos.x(),
+                    *self.cursor.pos.y(),
+                    Tixel {
+                        char: self.char,
+                        color: self.color,
+                    },
+                );
+                Continue(input)
+            }
+            Command::SetChar => {
+                let Value::Char(ch) = input else {
+                    return self.run_command(Command::Err, input);
+                };
+                self.char = ch;
+                Continue(input)
+            }
+            Command::SetColor => {
+                let Value::Rgb(rgb) = input else {
+                    return self.run_command(Command::Err, input);
+                };
+                self.color = rgb.into();
+                Continue(input)
+            }
+            Command::Move(direction) => {
+                self.cursor
+                    .pos
+                    .as_mut()
+                    .map2(I16Vec2::from_direction(direction), |a, b| {
+                        *a = a.saturating_add_signed(b)
+                    });
+                Continue(input)
+            }
+            Command::Normal => {
+                self.enter_normal_mode();
+                Continue(input)
+            }
+            Command::Insert => {
+                self.enter_insert_mode();
+                Continue(input)
+            }
+            Command::Quit => {
+                self.should_quit = true;
+                Return(Value::Null)
+            }
+        }
+    }
+
+    // --- flags ---
+
+    pub const fn had_error(&self) -> bool {
+        self.had_error
+    }
+
+    pub const fn should_quit(&self) -> bool {
+        self.should_quit
     }
 }

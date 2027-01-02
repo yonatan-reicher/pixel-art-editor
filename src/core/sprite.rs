@@ -38,7 +38,7 @@ impl From<Rgb> for crossterm::style::Color {
 
 // ------ Color ------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, derive_more::From)]
+#[derive(Clone, Copy, Debug, derive_more::From, serde::Serialize, serde::Deserialize)]
 pub enum Color {
     #[from]
     Rgb(Rgb),
@@ -53,7 +53,7 @@ impl Default for Color {
 // ------ Tixel ------------------------------------------------------------------------------------
 
 /// A text pixel!
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Tixel {
     pub char: char,
     pub color: Color,
@@ -72,19 +72,21 @@ impl Tixel {
 pub struct Sprite {
     pub width: u16,
     pub height: u16,
-    pub tixels: Vec<Tixel>,
+    tixels: Vec<Tixel>,
 }
 
 impl Sprite {
     pub fn get_tixel(&self, x: u16, y: u16) -> Tixel {
-        self.tixels
-            .get(self.get_index(x, y))
+        self.get_index(x, y)
+            .and_then(|i| self.tixels.get(i))
             .cloned()
             .unwrap_or(Tixel::EMPTY)
     }
 
-    fn get_index(&self, x: u16, y: u16) -> usize {
-        x as usize + y as usize * self.width as usize
+    fn get_index(&self, x: u16, y: u16) -> Option<usize> {
+        if x < self.width && y < self.height {
+            Some(x as usize + y as usize * self.width as usize)
+        } else { None }
     }
 
     pub fn set_tixel(&mut self, x: u16, y: u16, t: Tixel) {
@@ -93,7 +95,7 @@ impl Sprite {
     }
 
     fn set_existing_tixel(&mut self, x: u16, y: u16, t: Tixel) {
-        let index = self.get_index(x, y);
+        let index = self.get_index(x, y).unwrap();
         self.tixels[index] = t;
     }
 

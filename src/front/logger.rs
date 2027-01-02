@@ -34,11 +34,14 @@ impl log::Log for Logger {
         let level = record.level();
         let arguments = record.args();
         let key_values = record.key_values();
-        write!(
-            f,
-            "{level} {arguments}" // "[<hh>:<mm>:<ss>.<SSS>] (<thread-id>) <level> <message>"
-        ).unwrap();
+        write!(f, "{level} ").unwrap();
+        write!(f, "\x1b[1;4m").unwrap(); // underlined bold
+        write!(f, "{arguments}").unwrap();
+        write!(f, "\x1b[m").unwrap(); // underlined bold
+        write!(f, " ").unwrap();
+        write!(f, "\x1b[2m").unwrap(); // faint
         key_values.visit(&mut Visitor(&mut f)).unwrap();
+        write!(f, "\x1b[m").unwrap(); // reset
         writeln!(f).unwrap();
 
         struct Visitor<'f>(&'f mut File);

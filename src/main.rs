@@ -12,8 +12,7 @@ use crossterm::{cursor, execute, queue, terminal::Clear};
 use jrrs::vector::U16Vec2;
 // our
 use crate::core::{
-    event::Event, execute_command::RunCommandResult, input::parse_input, render::Renderer,
-    state::EditorState, value::Value,
+    event::Event, input::parse_input, render::Renderer, state::EditorState, value::Value,
 };
 use crate::front::{draw::draw, event_stream::EventStream, logger};
 
@@ -98,14 +97,13 @@ fn main() -> io::Result<()> {
             execute!(stdout())?;
             match event_stream.next() {
                 Event::KeyPress(key_event) => {
-                    let command = parse_input(&state, &key_event);
-                    log::info!(command:serde; "Executing command");
-                    match command.run(&mut state, Value::Null) {
-                        RunCommandResult::Ok(Value::Null) => (),
-                        RunCommandResult::Ok(v) => println!("{v}"),
-                        RunCommandResult::Quit => break 'main_loop,
-                        RunCommandResult::Err => println!("err"),
-                        RunCommandResult::WaitForInput => (),
+                    let commands = parse_input(&state, &key_event);
+                    log::info!(key_event:serde, commands:serde; "Executing mapping");
+                    state.spawn_task(Value::Null, commands);
+                    if state.had_error() {
+                        println!("err");
+                    } else if state.should_quit() {
+                        break 'main_loop;
                     }
                 }
                 Event::Err(err) => Err(err)?,
